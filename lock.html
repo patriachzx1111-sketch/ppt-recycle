@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ล็อคราคาล่วงหน้า</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <img class="logo" id="logo" alt="">
+  <div id="app"><div class="loading"><div class="spin"></div>กำลังโหลด…</div></div>
+</div>
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+const { $, esc, baht, thDate, init, api, sendAndClose, openLiff, fatal } = UI;
+$('logo').src = APP.logo;
+let D = null, pickedDate = '';
+
+async function main() {
+  try {
+    await init(APP.liffLock);
+    D = await api('lockInit');
+    if (!D.member) return renderNotMember();
+    render();
+  } catch (e) { fatal(e.message); }
+}
+
+function renderNotMember() {
+  $('app').innerHTML = `<div class="card center">
+    <div class="big">🔒</div><h2>เฉพาะสมาชิก</h2>
+    <p class="sub">สมัครสมาชิกฟรีก่อน แล้วล็อคราคาสมาชิกของวันนี้ไว้ได้</p>
+    <button class="btn primary" onclick="UI.openLiff(APP.liffMember)">สมัครสมาชิกฟรี</button></div>`;
+}
+
+function dayLabel(ymd, i) { return i === 0 ? 'วันนี้' : i === 1 ? 'พรุ่งนี้' : thDate(ymd, true).split(' ')[0]; }
+function addDays(ymd, n) { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); }
+
+function render() {
+  const r = D.rules;
+  const full = D.activeLocks.length >= r.maxActive;
+  if (!D.items.length) {
+    $('app').innerHTML = '<div class="card center"><h2>ยังไม่มีสินค้าที่ล็อคราคาได้</h2><p class="sub">ลองใหม่ภายหลัง หรือติดต่อร้าน</p></div>';
+    return;
+  }
+  const cats = [];
+  D.items.forEach(i => { if (!cats.includes(i.category)) cats.push(i.category); });
+  const dates = [];
+  for (let i = 0; i <= r.maxLockDays; i++) dates.push(addDays(r.today, i));
+  pickedDate = dates[Math.min(1, dates.length - 1)];
+
+  $('app').innerHTML = `
+    <div class="card">
+      <h2>ล็อคราคาล่วงหน้า</h2>
+      <p class="sub">${esc(D.member.fullName)} · ${esc(D.member.memberId)} · ราคาวันที่ ${esc(r.priceUpdatedAt)}</p>
+      ${full ? `<div class="sum" style="background:#FBEAEA;color:var(--red)">มีรายการล็อคค้างอยู่ ${D.activeLocks.length} รายการ (สูงสุด ${r.maxActive}) นำของมาส่งรายการเดิมก่อน แล้วจองใหม่ได้</div>` : ''}
+      <label for="item">สินค้า</label>
+      <select id="item"><option value="">— เลือกสินค้า —</option>
+        ${cats.map(c => `<optgroup label="${esc(c)}">${D.items.filter(i => i.category === c).map(i =>
+          `<option value="${esc(i.id)}">${esc(i.name)} · ${baht(i.memberPrice)} บ./${esc(i.unit)}</option>`).join('')}</optgroup>`).join('')}
+      </select>
+      <div class="err" id="e-item"></div>
+      <label for="kg">น้ำหนักโดยประมาณ (<span id="unit">กก.</span>) <span id="max" class="pill hide"></span></label>
+      <input id="kg" type="number" inputmode="decimal" step="0.1" min="0" placeholder="เช่น 50">
+      <div class="err" id="e-kg"></div>
+      <label>นำของมาส่งภายในวันที่</label>
+      <div class="dates">${dates.map((d, i) => `<div class="date ${d === pickedDate ? 'on' : ''}" data-d="${d}"><b>${dayLabel(d, i)}</b><span>${thDate(d).replace(/ \d{4}$/, '')}</span></div>`).join('')}</div>
+      <div class="sum" id="sum">
+        <div class="row"><span>ราคาที่ล็อค</span><b id="s-price">-</b></div>
+        <div class="row"><span>น้ำหนัก</span><b id="s-kg">-</b></div>
+        <div class="row total"><span>ยอดประมาณ</span><span id="s-total">-</span></div>
+      </div>
+      <button class="btn gold" id="submit" ${full ? 'disabled' : ''}>ยืนยันล็อคราคา</button>
+      <div class="err" id="e-submit"></div>
+      <div class="hint">
+        • ราคาที่ล็อคใช้กับน้ำหนักไม่เกินที่จอง${r.tolerancePct ? ' +' + Math.round(r.tolerancePct * 100) + '%' : ''} ส่วนที่เกินคิดราคาของวันที่นำมาส่ง<br>
+        • ${r.autoApproveMaxBaht ? 'ยอดไม่เกิน ' + baht(r.autoApproveMaxBaht) + ' บาท ยืนยันทันที ยอดสูงกว่านั้น' : ''}แอดมินจะยืนยัน${r.approveWithinHours ? 'ภายใน ' + r.approveWithinHours + ' ชม.' : 'โดยเร็ว'}<br>
+        • ถ้าเลยวันที่เลือกแล้วยังไม่นำของมาส่ง การล็อคจะหมดอายุ
+      </div>
+    </div>`;
+
+  document.querySelectorAll('.date').forEach(el => el.onclick = () => {
+    pickedDate = el.dataset.d;
+    document.querySelectorAll('.date').forEach(x => x.classList.toggle('on', x === el));
+  });
+  $('item').onchange = () => { $('e-item').textContent = ''; update(); };
+  $('kg').oninput = () => { $('e-kg').textContent = ''; update(); };
+  $('submit').onclick = submit;
+}
+
+function current() { return D.items.find(i => i.id === $('item').value); }
+
+function update() {
+  const it = current(), kg = Number($('kg').value);
+  $('unit').textContent = it ? it.unit : 'กก.';
+  $('max').classList.toggle('hide', !(it && it.maxKg));
+  if (it && it.maxKg) $('max').textContent = 'สูงสุด ' + baht(it.maxKg);
+  $('s-price').textContent = it ? baht(it.memberPrice) + ' บาท/' + it.unit : '-';
+  $('s-kg').textContent = kg > 0 ? baht(kg) + ' ' + (it ? it.unit : 'กก.') : '-';
+  $('s-total').textContent = it && kg > 0 ? baht(Math.round(kg * it.memberPrice * 100) / 100) + ' บาท' : '-';
+}
+
+async function submit() {
+  const it = current(), kg = Math.round(Number($('kg').value) * 10) / 10;
+  let bad = false;
+  if (!it) { $('e-item').textContent = 'เลือกสินค้าก่อน'; bad = true; }
+  if (!(kg > 0)) { $('e-kg').textContent = 'กรอกน้ำหนัก'; bad = true; }
+  else if (it && it.maxKg && kg > it.maxKg) { $('e-kg').textContent = `ล็อคได้ไม่เกิน ${baht(it.maxKg)} ${it.unit} ต่อครั้ง`; bad = true; }
+  if (bad) return;
+  $('submit').disabled = true; $('submit').textContent = 'กำลังล็อคราคา…'; $('e-submit').textContent = '';
+  try {
+    const { lock } = await api('createLock', { itemId: it.id, kg, deliverBy: pickedDate });
+    renderDone(lock);
+    setTimeout(() => sendAndClose('ล็อคราคา #' + lock.lockId), 1200);
+  } catch (e) {
+    $('e-submit').textContent = e.message;
+    $('submit').disabled = false; $('submit').textContent = 'ยืนยันล็อคราคา';
+  }
+}
+
+function renderDone(l) {
+  const ok = l.status === 'ยืนยันแล้ว';
+  $('app').innerHTML = `<div class="card center">
+    <div class="big">${ok ? '✅' : '⏳'}</div>
+    <h2>${ok ? 'ล็อคราคาสำเร็จ' : 'รับจองแล้ว รอแอดมินยืนยัน'}</h2>
+    <p class="sub">#${esc(l.lockId)}</p>
+    <div class="sum" style="text-align:left">
+      <div class="row"><span>${esc(l.itemName)}</span><b>${baht(l.kg)} กก.</b></div>
+      <div class="row"><span>ราคาที่ล็อค</span><b>${baht(l.price)} บาท/กก.</b></div>
+      <div class="row"><span>ส่งของภายใน</span><b>${thDate(l.deliverBy, true)}</b></div>
+      <div class="row total"><span>ยอดประมาณ</span><span>${baht(l.amount)} บาท</span></div>
+    </div>
+    <p class="hint">กำลังกลับไปที่แชท… ถ้าหน้านี้ไม่ปิดเอง กดปุ่มด้านล่าง</p>
+    <button class="btn ghost" onclick="liff.closeWindow()">กลับไปที่แชท</button></div>`;
+}
+
+main();
+</script>
+</body>
+</html>

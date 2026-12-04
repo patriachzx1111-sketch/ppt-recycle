@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>สมาชิก</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <img class="logo" id="logo" alt="">
+  <div id="app"><div class="loading"><div class="spin"></div>กำลังโหลด…</div></div>
+</div>
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+const { $, esc, baht, thDate, init, api, sendAndClose, openLiff, fatal } = UI;
+$('logo').src = APP.logo;
+const STATUS = { 'รอยืนยัน': 'wait', 'ยืนยันแล้ว': 'ok', 'ปฏิเสธ': 'no', 'หมดอายุ': 'end', 'ส่งแล้ว': 'end' };
+
+async function main() {
+  try {
+    await init(APP.liffMember);
+    const me = await api('me');
+    me.member ? renderMember(me) : renderRegister(me);
+  } catch (e) { fatal(e.message); }
+}
+
+function renderRegister(me) {
+  $('app').innerHTML = `
+    <div class="card">
+      <h2>สมัครสมาชิกฟรี</h2>
+      <p class="sub">${esc(me.shop.name)}</p>
+      <ul class="perks">
+        <li>ได้ราคารับซื้อสมาชิก สูงกว่าราคาทั่วไปทุกรายการ</li>
+        <li>ล็อคราคาวันนี้ไว้ แล้วนำของมาส่งทีหลังได้</li>
+        <li>สะสมยอดขายและแต้ม</li>
+      </ul>
+      <label for="fullName">ชื่อ-นามสกุล</label>
+      <input id="fullName" autocomplete="name" placeholder="ชื่อจริง นามสกุล">
+      <div class="err" id="e-fullName"></div>
+      <label for="phone">เบอร์โทร</label>
+      <input id="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="08xxxxxxxx" maxlength="12">
+      <div class="err" id="e-phone"></div>
+      <label for="plate">ทะเบียนรถที่ใช้ขนของ (ถ้ามี)</label>
+      <input id="plate" placeholder="เช่น 1กข 1234" maxlength="20">
+      <label class="check"><input type="checkbox" id="consent">
+        <span>ยินยอมให้ร้านเก็บชื่อ เบอร์โทร และทะเบียนรถ เพื่อใช้ในระบบสมาชิก การล็อคราคา และติดต่อกลับเท่านั้น</span></label>
+      <div class="err" id="e-consent"></div>
+      <button class="btn primary" id="submit">สมัครสมาชิก</button>
+      <div class="err" id="e-submit"></div>
+    </div>`;
+  ['fullName', 'phone', 'consent'].forEach(id => $(id).addEventListener('input', () => { $('e-' + id).textContent = ''; }));
+  $('consent').addEventListener('change', () => { $('e-consent').textContent = ''; });
+  $('submit').onclick = async () => {
+    const fullName = $('fullName').value.trim();
+    const phone = $('phone').value.replace(/[^0-9]/g, '');
+    let bad = false;
+    if (fullName.length < 2) { $('e-fullName').textContent = 'กรอกชื่อ-นามสกุล'; bad = true; }
+    if (!/^0\d{8,9}$/.test(phone)) { $('e-phone').textContent = 'เบอร์โทร 9–10 หลัก ขึ้นต้นด้วย 0'; bad = true; }
+    if (!$('consent').checked) { $('e-consent').textContent = 'กรุณากดยินยอมก่อนสมัคร'; bad = true; }
+    if (bad) return;
+    $('submit').disabled = true; $('submit').textContent = 'กำลังสมัคร…'; $('e-submit').textContent = '';
+    try {
+      await api('register', { fullName, phone, plate: $('plate').value.trim(), consent: true });
+      const me2 = await api('me');
+      renderMember(me2, true);
+    } catch (e) {
+      $('e-submit').textContent = e.message;
+      $('submit').disabled = false; $('submit').textContent = 'สมัครสมาชิก';
+    }
+  };
+}
+
+function renderMember(me, justJoined) {
+  const m = me.member;
+  $('app').innerHTML = `
+    ${justJoined ? '<div class="card center" style="background:#EAF3E4;border-color:#C9E0C0"><b style="color:var(--g)">สมัครสมาชิกเรียบร้อย</b><div class="sub">ตอนนี้ดูราคาสมาชิกและล็อคราคาได้แล้ว</div></div>' : ''}
+    <div class="mcard">
+      <span class="tier">${esc(m.tier)}</span>
+      <div class="name">${esc(m.fullName)}</div>
+      <div class="mid">${esc(m.memberId)}</div>
+      <div class="stats">
+        <div><b>${baht(m.totalBaht)}</b>ยอดสะสม (บาท)</div>
+        <div><b>${baht(m.points)}</b>แต้ม</div>
+      </div>
+      <div class="qr" id="qr"></div>
+    </div>
+    <p class="sub center" style="margin-top:8px">แสดง QR นี้ที่หน้าร้านเมื่อนำของมาขาย</p>
+    <button class="btn gold" id="price">ดูราคาสมาชิกวันนี้</button>
+    <button class="btn primary" id="lock">ล็อคราคาล่วงหน้า</button>
+    <div class="card list" id="locks"></div>`;
+  new QRCode($('qr'), { text: m.memberId, width: 96, height: 96, correctLevel: QRCode.CorrectLevel.M });
+  $('price').onclick = async () => { if (!(await sendAndClose('ราคาวันนี้'))) alert('เปิดหน้านี้จากแอป LINE แล้วกดอีกครั้ง'); };
+  $('lock').onclick = () => openLiff(APP.liffLock);
+  $('locks').innerHTML = '<b>การล็อคราคาล่าสุด</b>' + (me.locks.length ? me.locks.map(l => `
+    <div class="li"><div><div class="t">#${esc(l.lockId)} ${esc(l.itemName)}</div>
+      <div class="m">${l.kg} กก. × ${baht(l.price)} · ส่งภายใน ${thDate(l.deliverBy)}</div></div>
+      <span class="chip ${STATUS[l.status] || 'end'}">${esc(l.status)}</span></div>`).join('')
+    : '<p class="sub" style="margin-top:8px">ยังไม่มีรายการ</p>');
+}
+
+main();
+</script>
+</body>
+</html>
