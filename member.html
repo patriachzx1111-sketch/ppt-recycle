@@ -23,12 +23,21 @@ const { $, esc, baht, thDate, init, api, sendAndClose, openLiff, fatal } = UI;
 $('logo').src = APP.logo;
 const STATUS = { 'รอยืนยัน': 'wait', 'ยืนยันแล้ว': 'ok', 'ปฏิเสธ': 'no', 'หมดอายุ': 'end', 'ส่งแล้ว': 'end' };
 
+// แสดงข้อมูลที่จำไว้ครั้งก่อนทันที แล้วค่อยอัปเดตจากระบบ (หน้าไม่ต้องรอโหลด)
+const CACHE_KEY = 'me_' + APP.liffMember;
+function readCache() { try { return JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch (e) { return null; } }
+function saveCache(me) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(me)); } catch (e) {} }
+
 async function main() {
+  const cached = readCache();
+  if (cached && cached.member) renderMember(cached);
   try {
     await init(APP.liffMember);
     const me = await api('me');
-    me.member ? renderMember(me) : renderRegister(me);
-  } catch (e) { fatal(e.message); }
+    saveCache(me);
+    if (me.member) renderMember(me);
+    else if (!document.getElementById('fullName')) renderRegister(me);
+  } catch (e) { if (!(cached && cached.member)) fatal(e.message); }
 }
 
 function renderRegister(me) {
@@ -67,8 +76,8 @@ function renderRegister(me) {
     if (bad) return;
     $('submit').disabled = true; $('submit').textContent = 'กำลังสมัคร…'; $('e-submit').textContent = '';
     try {
-      await api('register', { fullName, phone, plate: $('plate').value.trim(), consent: true });
-      const me2 = await api('me');
+      const me2 = await api('register', { fullName, phone, plate: $('plate').value.trim(), consent: true });
+      saveCache(me2);
       renderMember(me2, true);
     } catch (e) {
       $('e-submit').textContent = e.message;
